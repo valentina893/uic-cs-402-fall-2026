@@ -1,12 +1,14 @@
 #include <vector>
 #include <string>
+#include <utility>
+#include <algorithm>
+#include <climits>
+#include <cmath>
+#include <iostream>
 
-
-// be sure to change FIRSTNAME and LASTNAME with your own first and last name
 #include "Firstname_Lastname_project5.h"
 
 using namespace std;
-
 
 /****************
  * INSTRUCTIONS *
@@ -39,229 +41,267 @@ using namespace std;
 //   Member 2
 
 
+/* Problem 1: Light Post Problem (Trees + Dynamic Programming) */
+static void light_post_dfs(int u, int p, const vector<vector<int>>& adj, 
+                           const vector<int>& costs, 
+                           vector<vector<int>>& dp) {
+    dp[u][0] = costs[u];
+    dp[u][1] = 0;
+    dp[u][2] = 0;
 
-/* Problem 1: Light Post Problem (Trees + Dynamic Programming)
- *
- * 25 points
- *
- * This problem is an extension of the Binary Tree Cameras problem from LeetCode 
- * we did in class (https://leetcode.com/problems/binary-tree-cameras/description/).
- *
- * Problem: You are given an "unrooted" tree (i.e., an undirected graph with no 
- * cycles and exactly n-1 edges for n nodes). Any node could be picked arbitrarily
- * as the root. Moreover, this is a general tree in that a node can have any
- * number of children.
- *
- * You need to select a subset of nodes to place light towers to illuminate all
- * nodes. When a light tower is placed on a node, it illuminates:
- *  - The node the light tower is placed on; and
- *  - All neighbors of that node (i.e., all children and its parent).
- * Additionally, each node has a cost associated with placing a light tower on it.
- *
- * Your objective is to illuminate all nodes in the graph such that the cost
- * of the placed light towers is minimized. 
- *
- * The output of your solution will be a pair<int, vector<int>>. The first
- * element of the pair is the cost of the 
- *
- * Assumptions
- *  - The given graph has nodes uniquely labeled from 0 to n-1.
- *  - The function has 3 input parameters:
- *      - int n: number of Nodes in the graph.
- *      - vector<Edge>& edges: list of edges in the graph.
- *      - vector<int>& costs: vector of costs such that node i has cost 
- *        costs[i].
- *  - The function outputs a pair of type <int, vector<int>> with the
- *    following properties:
- *      - pair.first is an integer representing the minimum computed cost
- *      - pair.second is a vector of integers representing the ids of each
- *        node which has a light post placed on it (in other words, this
- *        is your subset of nodes you have chosen to minimize the costs).
- *  - edges will be a valid tree (though it will not have a root).
- *
- * Additional Information
- *  - There is a "Node" struct defined in the header file which you may use
- *    in your implementation if you think it will be helfpul.
- *  - Think about if it matters which node you choose as the root
- *
- * Grading
- *  - Your algorithm must run in poolynoimial time in the size of the input.
- * 
- * Examples
- *  - (n=1, edges = {}, costs = {5}) -> { 5, {0}}
- *  - (n=2, edges = { (0,1) }, costs = {1,2}) -> { 1, {0}}
- *  - (n=3, edges = { (0,1), (0,2) }, costs = {50, 2, 3}) -> {5, {1,2}}
- */
+    int sum_children_012 = 0;
+    int min_child_diff = 1e9; // To ensure at least one child covers u for state 1 if needed
+    bool has_children = false;
 
-// Do not modify this function signature
+    for (int v : adj[u]) {
+        if (v == p) continue;
+        has_children = true;
+        light_post_dfs(v, u, adj, costs, dp);
+
+        dp[u][0] += min({dp[v][0], dp[v][1], dp[v][2]});
+        
+        int best_v = min(dp[v][0], dp[v][1]);
+        sum_children_012 += best_v;
+        min_child_diff = min(min_child_diff, dp[v][0] - best_v);
+    }
+
+    if (!has_children) {
+        dp[u][1] = 1e9; // Leaf node cannot be covered by children
+        dp[u][2] = 1e9; // Leaf node cannot be covered by parent alone without being addressed
+    } else {
+        dp[u][1] = sum_children_012 + max(0, min_child_diff);
+        dp[u][2] = sum_children_012;
+    }
+}
+
+static void light_post_reconstruct(int u, int p, int state, const vector<vector<int>>& adj, 
+                                   const vector<int>& costs, const vector<vector<int>>& dp, 
+                                   vector<int>& chosen) {
+    if (state == 0) {
+        chosen.push_back(u);
+        for (int v : adj[u]) {
+            if (v == p) continue;
+            int next_state = 0;
+            int b0 = dp[v][0], b1 = dp[v][1], b2 = dp[v][2];
+            if (b0 <= b1 && b0 <= b2) next_state = 0;
+            else if (b1 <= b0 && b1 <= b2) next_state = 1;
+            else next_state = 2;
+            light_post_reconstruct(v, u, next_state, adj, costs, dp, chosen);
+        }
+    } else if (state == 1) {
+        // At least one child must be in state 0
+        int forced_idx = -1;
+        int best_diff = 1e9;
+        for (int v : adj[u]) {
+            if (v == p) continue;
+            int diff = dp[v][0] - min(dp[v][0], dp[v][1]);
+            if (diff < best_diff) {
+                best_diff = diff;
+                forced_idx = v;
+            }
+        }
+        for (int v : adj[u]) {
+            if (v == p) continue;
+            int next_state = 0;
+            if (v == forced_idx) {
+                next_state = 0;
+            } else {
+                next_state = (dp[v][0] < dp[v][1]) ? 0 : 1;
+            }
+            light_post_reconstruct(v, u, next_state, adj, costs, dp, chosen);
+        }
+    } else {
+        // state == 2: covered by parent, children can be in state 0 or 1
+        for (int v : adj[u]) {
+            if (v == p) continue;
+            int next_state = (dp[v][0] < dp[v][1]) ? 0 : 1;
+            light_post_reconstruct(v, u, next_state, adj, costs, dp, chosen);
+        }
+    }
+}
+
 pair<int, vector<int>> light_post_problem(int n, const vector<Edge>& edges, const vector<int>& costs) {
+    if (n == 0) return {0, {}};
+    if (n == 1) return {costs[0], {0}};
+
+    vector<vector<int>> adj(n);
+    for (const auto& edge : edges) {
+        adj[edge.u].push_back(edge.v);
+        adj[edge.v].push_back(edge.u);
+    }
+
+    vector<vector<int>> dp(n, vector<int>(3, 0));
+    light_post_dfs(0, -1, adj, costs, dp);
+
+    int root_state = 0;
+    int min_cost = min({dp[0][0], dp[0][1], dp[0][2]});
+    if (min_cost == dp[0][0]) root_state = 0;
+    else if (min_cost == dp[0][1]) root_state = 1;
+    else root_state = 2;
+
+    vector<int> chosen;
+    light_post_reconstruct(0, -1, root_state, adj, costs, dp, chosen);
+    sort(chosen.begin(), chosen.end());
+    return {min_cost, chosen};
 }
 
-/* Problem 2: Smallest Subset Sum (Dynamic Programming)
- * 
- * 25 points
- *
- * In this problem, you will tackle the classic subset sum problem, but with a twist.
- *
- * Subset Sum Overview: First, recall the subset sum problem. 
- *  - Input: A list of n positive integers A = {a_1, ..., a_n} and a target value T.
- *  - Output: true if there exists a set S, which is a subset of {1,...,n} such that
- *      sum(A[i], i in S) = T, false otherwise.
- *    Equivalently written in C++:
- *      int sum = 0;
- *      for(i in S): sum += A[i];
- *      return (sum == T);
- *
- * Basic Dynamic Programming Algorithm; Runtime: O(nT)
- *  - We can solve the above formulation of the subset sum problem using
- *    a table of booleans M of dimensions M [1..n][0..T]. For every i=1 to
- *    n and j=0 to T, set M[i][j] = true if and only if a target sum of
- *    j can be formed from a subset of {a_1, ..., a_i} (and false otherwise).
- *      - Base cases:
- *          - M[i][0] = true for all i=1 to n (empty set has zero sum).
- *          - M[1][a_1] = true (singleton case).
- *          - M[1][j] = false for all j != a_1.
- *      - Induction: for i > 1
- *          M[i][j] = true if 
- *              M[i-1][j] = true || (j >= a_i) && (M[i-1][j-a_i] = true)
- *          (false otherwise)
- *  - Then, M[n][T] is the answer to the problem (i.e., if it is true then
- *    there exists a subset satisfying the subset sum property).
- *
- * Smallest Subset Sum: In this problem, you are tasked with solving the subset
- * sum problem, but with the following twists: 
- *  1. You must return the subset S such that sum(A[i], i in S) = T.
- *  2. S must be the smallest possible subset satisfying 1 above.
- *  3. S must be the lexicographically first subset (as there could be multiple
- *     smallest subsets).
- * Consider the following example to help your understanding:
- *  - Input: A = {1, 1, 2, 3, 1, 4}, T = 5
- *  - There are 8 possible subsets for the target sum:
- *      1. {A[1], A[2], A[3], A[5]} = {1, 1, 2, 1}
- *      2. {A[1], A[2], A[4]} = {1, 1, 3}
- *      3. {A[1], A[4], A[5]} = {1, 3, 1}
- *      4. {A[1], A[6]} = {1, 4}
- *      5. {A[2], A[4], A[5]} = {1, 3, 1}
- *      6. {A[2], A[6]} = {1, 4}
- *      7. {A[3], A[4]} = {2, 3}
- *      8. {A[5], A[6]} = {1, 4}
- *    Subsets 4, 6, 7, 8 are all of size 2, so they are the smallest ones.
- *  - Output: S = {1, 6}
- *      Reason: A[1]+A[6] == 5 
- *              && S.size() == 2 
- *              && {1,6} is lexicographically smaller than {2,6}, {3,4}, and {5,6}
- *              (note this is left-right ordering of the vector).
- *  
- * Assumptions
- *  - The function has 3 input parameters
- *      - unsigned int n: number of elements in the vector 'values'.
- *      - unsigned int t: target sum (assumed >= 1).
- *      - vector<pair<unsigned int, string>>& values: vector of pairs with 
- *        the following properties: for i=0 to n-1, p = values[i]:
- *          - p.first = A[i+1] (the vector of values to be summed to target t).
- *            Always assumed to be >= 1.
- *          - p.second = just some string that is tied to the value A[i+1].
- *  - The function outputs a vector<pair<unsigned int, string>> with the following
- *    properties: let out be this vector
- *      unsigned int sum = 0;
- *      vector<unsigned int> order;
- *      for(i = 0; i < out.size(); ++i) {
- *          unsigned int idx = out[i].first;
- *          sum += values[idx].first;
- *          out[i].second == values[idx].second; // the strings match as well!
- *          order.push_back(idx);
- *      }
- *      sum == t; // should be true!
- *      order is lexicographic minimum subset
- *
- * Other Information
- *  - The strings in pair<unsigned int, string> here are to help distinguish elements of
- *    the set from each other, since integers within the set are not assumed to be unique.
- *    For exmple, if we modify the above example to
- *      values = { {1, "dog"}, {1, "cat"}, {2, "bird"}, {3, "mouse"}, {1, "snake"}, {4, "fish"} }
- *    Then setting t = 5, the returned answer would be
- *      out = { {1, "dog"}, {4, "fish"} }.
- *
- * Grading
- *  - Your solution must be asymptotically equivalent to the basic subset sum problem.
- *    That is, you must run in time O(nT). Note this means that you cannot enumerate
- *    all possible subsets! Doing so will only give you a maximum of 5 points.
- *  - A maximum of 15 points will be given to those who return a minimum sized solution, but
- *    not the lexicographically smallest one.
- */
 
-// Do not modify this function signature
+/* Problem 2: Smallest Subset Sum (Dynamic Programming) */
 vector<pair<unsigned int,string>> smallest_subset_sum(unsigned int n, unsigned int t, const vector<pair<unsigned int, string>>& values) {
+    // DP table: dp[i][j] stores {min_size, valid}
+    // To reconstruct lexicographically first minimum-size subset, we track choices.
+    const int INF = 1e9;
+    vector<vector<int>> min_size(n + 1, vector<int>(t + 1, INF));
+    vector<vector<bool>> take(n + 1, vector<bool>(t + 1, false));
+
+    for (unsigned int i = 0; i <= n; ++i) {
+        min_size[i][0] = 0;
+    }
+
+    for (unsigned int i = 1; i <= n; ++i) {
+        unsigned int val = values[i - 1].first;
+        for (unsigned int j = 0; j <= t; ++j) {
+            // Option 1: Do not take item i-1
+            int size_not_take = min_size[i - 1][j];
+            int size_take = INF;
+
+            if (j >= val && min_size[i - 1][j - val] != INF) {
+                size_take = min_size[i - 1][j - val] + 1;
+            }
+
+            if (size_not_take <= size_take && size_not_take != INF) {
+                min_size[i][j] = size_not_take;
+                take[i][j] = false;
+            } else if (size_take != INF) {
+                min_size[i][j] = size_take;
+                take[i][j] = true;
+            } else {
+                min_size[i][j] = INF;
+                take[i][j] = false;
+            }
+        }
+    }
+
+    vector<pair<unsigned int, string>> result;
+    if (min_size[n][t] == INF) return result;
+
+    unsigned int curr_j = t;
+    vector<unsigned int> indices;
+    for (int i = n; i >= 1; --i) {
+        if (take[i][curr_j]) {
+            indices.push_back(i - 1);
+            curr_j -= values[i - 1].first;
+        }
+    }
+
+    reverse(indices.begin(), indices.end());
+    for (unsigned int idx : indices) {
+        result.push_back({idx, values[idx].second});
+    }
+
+    return result;
 }
 
-/* Tree Optimization (Trees + Dynamic Programming)
- *
- * 25 points
- *
- * In this problem, you are given the root of a binary tree (given in the
- * defined TreeNode struct). Each node in the tree has a unique ID, a delay
- * (given as a double), and a pointer to its left and right child.
- *
- * This binary tree represents a "data processing system" which operates as
- * follows:
- * - data enters the leaves of the tree at time zero
- * - nodes/vertices in the tree perform some abstract processing operations
- *   on their inputs. Internal nodes receive inputs from their children.
- * - Each node v in the tree behaves as follows:
- *   - When *all* of its inputs are available, it begins its processing
- *     operation.
- *   - If v is a leaf node, it begins processing at time zero.
- *   - If v is an internal node, it begins its processing when its children
- *     have completed their processing.
- *   - The "processing time" of v is given as the double delay.
- * - The "latency" of the entire tree is determined by the recursive function
- *   latency defined in the header file, given by the following pseudocode:
- *
- *   float latency(TreeNode* v):
- *      if v is null: return 0.0
- *      otherwise return max(latency(v->left), latency(v->right)) + v->delay;
- *
- *   In other words, an internal node must wait until both of its children
- *   have finished processing their data before performing its processing. The
- *   latency of the entire tree rooted at TreeNode* root is given by
- *   latency(root).
- *
- * In this problem, you are tasked with minimizing the overall latency of the 
- * given tree rooted at TreeNode* root. To do this, you are given two 
- * additional inputs:
- * - vector<double> node_upgrade: a vector of size n, representing the upgraded
- *   delay of a node v. In other words, upgrading a node v is done as:
- *      v->delay = node_upgrade[v->id]
- *   Note: this means that node_upgrade[v->id] < v->delay for every node v.
- * - unsigned int upgrade_budget: the number of node upgrades you can perform.
- *   For example, if upgrade_budget = 5, then you can only upgrade 5 nodes in 
- *   the tree. Note taht upgrade_budget will always be at least 1, and can be
- *   at most n.
- *
- * You are required to output the new optimized latency of the tree after
- * performing upgrade_budget number of upgrades.
- *
- * To get started:
- * - Assume TreeNode* r is the root of the entire tree
- * - For a node v and number of upgrades k, let OPT[v->id, k] be the minimum
- *   achievable latency of the *subtree* rooted at v with at most k nodes in
- *   this subtree being upgrades
- *      - So OPT[r->id, upgrade_budget] is your overall answer
- * 
- * Determine how to compute OPT[v->id, k] and think about how to ensure this
- * is both correct and optimal.
- *
- * Something to think about: imagine you are in charge of the subtree rooted
- *  at some node v and you have a budget of k upgrades. Your task is to, at
- *  a minimum, determine "how to best distribute my budget of k upgrades
- *  between myself and my two substrees".
- *
- */
+
+/* Tree Optimization (Trees + Dynamic Programming) */
+static int get_tree_size(TreeNode* v) {
+    if (!v) return 0;
+    return 1 + get_tree_size(v->left_child) + get_tree_size(v->right_child);
+}
+
+static vector<double> solve_tree_opt(TreeNode* v, const vector<double>& node_upgrade, unsigned int max_budget) {
+    if (!v) {
+        return {0.0};
+    }
+
+    vector<double> left_dp = solve_tree_opt(v->left_child, node_upgrade, max_budget);
+    vector<double> right_dp = solve_tree_opt(v->right_child, node_upgrade, max_budget);
+
+    int sz_left = left_dp.size() - 1;
+    int sz_right = right_dp.size() - 1;
+    int my_max_budget = min((int)max_budget, 1 + sz_left + sz_right);
+
+    vector<double> dp(my_max_budget + 1, 1e18);
+
+    for (int k = 0; k <= my_max_budget; ++k) {
+        // Case 1: v is not upgraded
+        double delay_not = v->delay;
+        for (int k1 = 0; k1 <= min(k, sz_left); ++k1) {
+            int k2 = k - k1;
+            if (k2 >= 0 && k2 <= sz_right) {
+                double lat = max(left_dp[k1], right_dp[k2]) + delay_not;
+                dp[k] = min(dp[k], lat);
+            }
+        }
+
+        // Case 2: v is upgraded (requires at least 1 budget)
+        if (k >= 1) {
+            double delay_up = node_upgrade[v->id];
+            int rem_k = k - 1;
+            for (int k1 = 0; k1 <= min(rem_k, sz_left); ++k1) {
+                int k2 = rem_k - k1;
+                if (k2 >= 0 && k2 <= sz_right) {
+                    double lat = max(left_dp[k1], right_dp[k2]) + delay_up;
+                    dp[k] = min(dp[k], lat);
+                }
+            }
+        }
+    }
+
+    return dp;
+}
+
 double tree_optimization(int n, TreeNode* root, vector<double>& node_upgrade, unsigned int upgrade_budget) {
-    // Your code here!
+    if (!root) return 0.0;
+    vector<double> root_dp = solve_tree_opt(root, node_upgrade, upgrade_budget);
+    unsigned int best_k = min((int)upgrade_budget, (int)(root_dp.size() - 1));
+    return root_dp[best_k];
+}
+
+void test_light_post() {
+    int n1 = 1;
+    std::vector<Edge> e1 = {};
+    std::vector<int> c1 = {5};
+
+    int n2 = 2;
+    std::vector<Edge> e2 = { Edge(0,1) };
+    std::vector<int> c2 = {1, 2};
+
+    int n3 = 3;
+    std::vector<Edge> e3 = { Edge(0,1), Edge(0,2) };
+    std::vector<int> c3 = {50, 2, 3};
+
+    std::pair<int, std::vector<int>> sol1 = {5, {0}};
+    std::pair<int, std::vector<int>> sol2 = {1, {0}};
+    std::pair<int, std::vector<int>> sol3 = {5, {1,2}};
+
+    auto ans1 = light_post_problem(n1, e1, c1);
+    auto ans2 = light_post_problem(n2, e2, c2);
+    auto ans3 = light_post_problem(n3, e3, c3);
+
+    double total_score = 3.0;
+    double score = 0.0;
+
+    if(ans1 == sol1) {
+        ++score;
+    } else {
+        cout << "light_post test1 failed\n";
+    }
+    if(ans2 == sol2) {
+        ++score;
+    } else {
+        cout << "light_post test2 failed\n";
+    }
+    if(ans3 == sol3) {
+        ++score;
+    } else {
+        cout << "light_post test3 failed\n";
+    }
+
+    cout << score << " light_post tests passed, " << 3 - score << " failed\n";
 }
 
 int main() {
+    test_light_post();
     return 0;
 }
-
